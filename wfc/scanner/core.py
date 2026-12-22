@@ -9,6 +9,7 @@ import copy
 import json
 import os
 import re
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import time
@@ -150,12 +151,15 @@ def _ascii_dir(path) -> str:
 def setup_tesseract(cfg: dict) -> None:
     cmd = cfg.get("tesseract_cmd") or ""
     # сначала Tesseract, положенный рядом с программой (папка tesseract): так работает сборка для друга
-    bundled = BASE_DIR / "tesseract" / ("tesseract.exe" if os.name == "nt" else "tesseract")
-    if not cmd and bundled.exists():
-        cmd = str(bundled)
-        tessdata = BASE_DIR / "tesseract" / "tessdata"
-        if tessdata.exists():
-            os.environ["TESSDATA_PREFIX"] = _ascii_dir(tessdata)
+    exe_name = "tesseract.exe" if os.name == "nt" else "tesseract"
+    roots = [BASE_DIR / "tesseract"]
+    if getattr(sys, "frozen", False):  # установленная программа: Tesseract лежит рядом с WFCompanion.exe
+        roots.insert(0, Path(sys.executable).resolve().parent / "tesseract")
+    for root in roots:
+        if not cmd and (root / exe_name).exists():
+            cmd = str(root / exe_name)
+            if (root / "tessdata").exists():
+                os.environ["TESSDATA_PREFIX"] = _ascii_dir(root / "tessdata")
     if not cmd and os.name == "nt":
         for p in (r"C:\Program Files\Tesseract-OCR\tesseract.exe",
                   r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"):

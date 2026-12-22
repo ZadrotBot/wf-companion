@@ -22,7 +22,14 @@ An unofficial companion app for Warframe on PC (built for Windows, also runs on 
 
 Also: minimise to tray, start with Windows, a first-run tour, the Cephalon icon in the window and taskbar.
 
-## Install and run (Windows)
+## Quick install (for regular users, Windows)
+1. Open the [Releases](https://github.com/ZadrotBot/wf-companion/releases/latest) page and download **`WF-Companion-Setup.exe`**.
+2. Run it and click Next → Install → Finish. No Python or Tesseract needed, everything is bundled. No administrator rights required.
+3. A shortcut appears on the desktop and in the Start menu.
+
+On first launch Windows may show a blue SmartScreen window ("Unknown publisher"): the app has no paid code-signing certificate. Click **More info → Run anyway**. The source code is open and the installer is built automatically by GitHub from this repository (Actions tab). A portable `WF-Companion-portable.zip` is also provided: unpack and run `WFCompanion.exe`.
+
+## Install from source (for developers, Windows and other OSes)
 
 1. Install **Python 3.9+** from [python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH"; tkinter comes with it).
 2. Download the project (Code → Download ZIP) and unpack it.
@@ -66,6 +73,7 @@ python -m pytest -q tests
 - `wfc/tabs.py`, `wfc/scanner/tab.py` — tkinter tabs; a new tab is a `TabModule` subclass added to `MODULES`.
 - `wfc/lang.py` + `wfc/data/en_ui.json` — the English version (Russian is the source language; translation is applied at display time).
 - `tools/` — generators for icons, sounds, fonts and name databases.
+- `build_exe/` — building the `.exe` (PyInstaller) and the installer (Inno Setup); automated on GitHub by `.github/workflows/release.yml`.
 - Publishing to GitHub: [docs/GITHUB.en.md](docs/GITHUB.en.md) · [docs/GITHUB.md](docs/GITHUB.md).
 
 ## Data sources and credits

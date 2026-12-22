@@ -43,3 +43,9 @@ On the repository page: **Releases → Create a new release** → tag `v1.0` →
 
 ## Checking the automatic tests
 After the first upload open the **Actions** tab: the `tests` run should be green. If it is red, open it and send the error text.
+
+## Release with an installer (.exe)
+The automatic build is defined in `.github/workflows/release.yml`.
+1. **Trial build:** **Actions → release → Run workflow**. After 5-10 minutes the run has an artifact `WF-Companion-Windows` (installer and portable version). Download, install, check.
+2. **Real release:** **Releases → Create a new release**, a new tag (e.g. `v1.1.0`) → **Publish release**. The workflow attaches `WF-Companion-Setup.exe` and `WF-Companion-portable.zip` to the release (after 5-10 minutes).
+3. If the build is red, open it, expand the red step and send me the error text.

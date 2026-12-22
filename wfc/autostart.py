@@ -8,7 +8,14 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 VALUE = "WFCompanion"
 
 
+def frozen():
+    """Запущено из собранного .exe (PyInstaller)."""
+    return bool(getattr(sys, "frozen", False))
+
+
 def launcher_path():
+    if frozen():
+        return Path(sys.executable)  # сам WFCompanion.exe
     return Path(__file__).resolve().parent.parent / "wfc_launch.pyw"
 
 
@@ -20,6 +27,8 @@ def pythonw_path(exe=None):
 
 
 def build_command(pythonw, launcher):
+    if frozen():  # собранная программа: запускаем сам .exe, интерпретатор не нужен
+        return f'"{launcher}" --minimized'
     return f'"{pythonw}" "{launcher}" --minimized'
 
 

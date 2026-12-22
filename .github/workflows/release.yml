@@ -1,0 +1,81 @@
+name: release
+# Собирает установщик для Windows и прикладывает его к релизу.
+# Запуск: создайте релиз с тегом вида v1.0.1 (или Actions -> release -> Run workflow для пробной сборки).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pillow pystray numpy rapidfuzz opencv-python-headless pytesseract requests mss keyboard
+
+      - name: Install Tesseract and Inno Setup
+        shell: pwsh
+        run: |
+          choco install tesseract innosetup -y --no-progress
+          Get-ChildItem "C:\Program Files\Tesseract-OCR" | Select-Object -First 5
+
+      - name: Build app (PyInstaller)
+        shell: pwsh
+        run: pyinstaller build_exe/WFCompanion.spec --noconfirm
+
+      - name: Add Tesseract with Russian and English data
+        shell: pwsh
+        run: |
+          $dst = "dist\WFCompanion\tesseract"
+          Copy-Item "C:\Program Files\Tesseract-OCR" $dst -Recurse
+          $td = "$dst\tessdata"
+          New-Item -ItemType Directory -Force $td | Out-Null
+          foreach ($l in "rus", "eng") {
+            if (-not (Test-Path "$td\$l.traineddata")) {
+              Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$l.traineddata" -OutFile "$td\$l.traineddata"
+            }
+          }
+          Get-ChildItem $td
+
+      - name: Self-test the built app
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist\WFCompanion\WFCompanion.exe" -ArgumentList "--selftest", "selftest.log" -PassThru -Wait
+          if (Test-Path selftest.log) { Get-Content selftest.log }
+          if ($p.ExitCode -ne 0) { throw "selftest failed ($($p.ExitCode))" }
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.0.0" }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$v" build_exe\installer.iss
+          Get-ChildItem installer_out
+
+      - name: Zip portable version
+        shell: pwsh
+        run: Compress-Archive -Path "dist\WFCompanion" -DestinationPath "installer_out\WF-Companion-portable.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WF-Companion-Windows
+          path: installer_out/*
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            installer_out/WF-Companion-Setup.exe
+            installer_out/WF-Companion-portable.zip

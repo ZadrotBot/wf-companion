@@ -11,3 +11,9 @@ icons/*.gif
 .idea/
 .vscode/
 Thumbs.db
+
+# сборка программы
+build/
+dist/
+installer_out/
+selftest.log

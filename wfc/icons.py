@@ -11,6 +11,9 @@ _cache = {}
 
 
 def _dirs():
+    import sys
+    if getattr(sys, "frozen", False):  # собранная программа: папка icons рядом с .exe
+        yield Path(sys.executable).resolve().parent / "icons"
     yield Path(__file__).resolve().parent.parent / "icons"
     try:
         yield cache.data_dir() / "icons"

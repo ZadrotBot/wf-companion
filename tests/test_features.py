@@ -1149,3 +1149,17 @@ class CephMuteTests(unittest.TestCase):
         self.assertFalse(any("Орокин Реактор" in s for s in said))
         self.assertTrue(any("Баро" in s and "прилетит" in s for s in said))
         self.assertEqual(config._validate({"ceph_mute": ["alert", "junk", "alert"]})["ceph_mute"], ["alert"])
+
+
+class FrozenModeTests(unittest.TestCase):
+    def test_autostart_frozen_uses_exe(self):
+        import sys
+        from pathlib import Path
+        from wfc import autostart
+        sys.frozen = True
+        try:
+            self.assertEqual(autostart.launcher_path(), Path(sys.executable))
+            cmd = autostart.build_command(Path("x/pythonw.exe"), Path("C:/App/WFCompanion.exe"))
+            self.assertEqual(cmd, '"%s" --minimized' % Path("C:/App/WFCompanion.exe"))
+        finally:
+            del sys.frozen
