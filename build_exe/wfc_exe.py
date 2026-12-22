@@ -34,10 +34,11 @@ def selftest(out_path: str) -> int:
                 problems.append(f"нет языка {need}")
     except Exception as e:  # noqa: BLE001
         problems.append(f"tesseract: {e}")
-    from wfc import lang
     try:
+        from wfc import lang
         lang.set_lang("en")
-        print("en_ui entries:", len(lang._load()) if hasattr(lang, "_load") else "n/a")
+        lang._load()
+        print("english dictionary loaded")
     except Exception as e:  # noqa: BLE001
         problems.append(f"lang: {e}")
     for p in problems:
