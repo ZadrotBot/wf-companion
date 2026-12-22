@@ -1,0 +1,8 @@
+opencv-python
+numpy
+mss
+pytesseract
+rapidfuzz
+requests
+keyboard
+pillow

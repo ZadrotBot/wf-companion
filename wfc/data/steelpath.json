@@ -1,0 +1,44 @@
+{
+ "rotation": [
+  {
+   "en": "Umbra Forma Blueprint",
+   "ru": "Чертёж: Умбра Форма",
+   "cost": 150
+  },
+  {
+   "en": "50,000 Kuva",
+   "ru": "50,000 Кувы",
+   "cost": 55
+  },
+  {
+   "en": "Kitgun Riven Mod",
+   "ru": "Мод Разлома для Китганов",
+   "cost": 75
+  },
+  {
+   "en": "3x Forma",
+   "ru": "3x Форма",
+   "cost": 75
+  },
+  {
+   "en": "Zaw Riven Mod",
+   "ru": "Мод Разлома для Зо",
+   "cost": 75
+  },
+  {
+   "en": "30,000 Endo",
+   "ru": "30,000 Эндо",
+   "cost": 150
+  },
+  {
+   "en": "Rifle Riven Mod",
+   "ru": "Мод Разлома для Винтовок",
+   "cost": 75
+  },
+  {
+   "en": "Shotgun Riven Mod",
+   "ru": "Мод Разлома для Дробовиков",
+   "cost": 75
+  }
+ ]
+}

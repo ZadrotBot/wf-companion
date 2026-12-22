@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.zip
+world_dump.json
+# значки из игры (скриншоты) не публикуем: это материалы Digital Extremes
+icons/*.png
+icons/*.gif
+.idea/
+.vscode/
+Thumbs.db
