@@ -26,13 +26,14 @@ DEFAULTS = (
     ("archimedea", "Глубокая и Временная Архимедея", "week"),
     ("netracells", "Нетраселлы (Netracells): 5 ключей в неделю", "week"),
     ("kahl", "Гарнизон Каля: еженедельное задание", "week"),
-    ("maroo", "Аятан: охота за сокровищами у Мару", "week"),
+    ("maroo", "Мэру: охота за сокровищами Аятан", "week"),
     ("acrithis", "Акритис (Дувири): новая ротация товаров", "week"),
     ("varzia_w", "Варзия: проверить новый ассортимент", "week"),
     ("riven", "Продать лишние моды и чертежи за платину или дукаты", "week"),
 )
 OLD_DEFAULT_IDS = ("login", "standing", "nightwave_d", "darvo", "sortie", "circuit", "archon", "nightwave_w", "teshin", "clem")
-LEGACY_TEXT = {"sortie": ("Сорти",), "teshin": ("Награда Тешина (Стальной путь)",), "circuit": ("Круг Дувири",)}
+LEGACY_TEXT = {"sortie": ("Сорти",), "teshin": ("Награда Тешина (Стальной путь)",), "circuit": ("Круг Дувири",),
+               "maroo": ("Аятан: охота за сокровищами у Мару",)}
 
 
 def _utc(now):
@@ -135,6 +136,18 @@ def remove(state, item_id):
 def counts(state, now):
     total = len(state["items"])
     return sum(1 for i in state["items"] if is_done(state, i, now)), total
+
+
+def group_counts(state, now):
+    """{вид: (выполнено, всего)} по группам задач плюс общий итог под ключом "all"."""
+    out = {k: [0, 0] for k in KINDS}
+    for it in state["items"]:
+        g = out.setdefault(it["kind"], [0, 0])
+        g[1] += 1
+        g[0] += 1 if is_done(state, it, now) else 0
+    res = {k: (v[0], v[1]) for k, v in out.items()}
+    res["all"] = counts(state, now)
+    return res
 
 
 def reminders(state, now):

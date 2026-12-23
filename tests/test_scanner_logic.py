@@ -271,3 +271,33 @@ def test_lift_bars_to_name_area():
     out = core._lift_bars(bars, img)
     assert out and all(y1 < 277 and y1 - y0 > 40 for _x0, y0, _x1, y1 in out)
     assert core._lift_bars([(10, 10, 100, 200), (200, 10, 300, 200)], img) is None
+
+
+def test_card_info_kinds():
+    from wfc.scanner import core
+    from wfc.scanner.cards import card_info
+    r = core.Row(slot=1, name="Брэйтон Прайм: Ствол", ducats=15, plat=9, volume=25, ratio=60.0, verdict="платина", best=True)
+    i = card_info(r)
+    assert i["kind"] == "best" and i["big"] == "9" and "★" in i["verdict"] and "15 дук." in i["sub"]
+    assert card_info(core.Row(slot=2, status="empty"))["kind"] == "empty"
+    u = card_info(core.Row(slot=3, status="unsure", name="Что-то"))
+    assert u["kind"] == "unsure" and u["title"].endswith("?")
+    e = card_info(core.Row(slot=4, name="X", error="429"))
+    assert e["kind"] == "error" and e["big"] == "—"
+    off = card_info(core.Row(slot=1, name="Y", plat_offline=12, plat_note="офлайн", verdict="платина"))
+    assert off["big"] == "~12"
+
+
+def test_cluster_splits_merged_neighbour_cards():
+    from wfc.scanner import core
+    def word(t, x, w, y=100):
+        return (t, x, y, w, 20)
+    words = [word("Чертёж:", 100, 80), word("Миса", 185, 50), word("Прайм", 240, 55),
+             word("Чертёж:", 340, 80), word("Брэйтон", 425, 90),
+             word("Чертёж:", 560, 80), word("Бёрстон", 645, 75), word("Прайм", 725, 35),
+             word("Чертёж:", 770, 80), word("Клыки", 855, 55), word("Прайм", 915, 45)]
+    merged = core.cluster_name_words(words, 1900, 1000, split=False)
+    split = core.cluster_name_words(words, 1900, 1000, split=True)
+    assert len(merged) == 3
+    assert len(split) == 4
+    assert "Бёрстон" in split[2][2] and "Клыки" in split[3][2] and "Клыки" not in split[2][2]

@@ -263,7 +263,43 @@ def _strip_words(binary: np.ndarray, cfg: dict, scale: float, x_off: float, y_of
     return out
 
 
-def cluster_name_words(words, img_w: int, img_h: int):
+def _split_group(g, img_h: int, lh: float):
+    """Две-три соседние карточки могли слиться в одну группу слов (между названиями почти нет просвета).
+    Режем по самому широкому просвету в местах, где проходят границы карточек (шаг карточки ≈ 0.226 высоты экрана)."""
+    x0, x1 = g["x0"], g["x1"]
+    span = x1 - x0
+    pitch = 0.2264 * img_h
+    k = max(2, int(round(span / pitch)))
+    ws = g["words"]
+    cuts = []
+    # свободные от слов промежутки по горизонтали (объединение занятых отрезков всех строк)
+    occ = sorted((w[1], w[1] + w[3]) for w in ws)
+    free, cur_end = [], occ[0][1]
+    for a, b in occ[1:]:
+        if a > cur_end:
+            free.append((cur_end, a))
+        cur_end = max(cur_end, b)
+    for j in range(1, k):
+        target = x0 + j * span / k
+        tol = 0.22 * span / k
+        best = None
+        for a, b in free:
+            mid = (a + b) / 2
+            if abs(mid - target) <= tol and (best is None or (b - a) > best[1] - best[0]):
+                best = (a, b)
+        cuts.append((best[0] + best[1]) / 2 if best else target)
+    parts = [[] for _ in range(k)]
+    for w in ws:
+        c = w[1] + w[3] / 2
+        parts[sum(c > cut for cut in cuts)].append(w)
+    out = []
+    for p in parts:
+        if p:
+            out.append({"x0": min(w[1] for w in p), "x1": max(w[1] + w[3] for w in p), "words": p})
+    return out
+
+
+def cluster_name_words(words, img_w: int, img_h: int, split: bool = False):
     """Из слов полосы собирает названия карточек: оставляет строки на высоте названий (самая плотная строка и
     соседние) и склеивает слова в карточки по горизонтальным промежуткам. Возвращает [(x0, x1, текст)] слева направо."""
     big = [w for w in words if sum(ch.isalpha() for ch in w[0]) >= 3]
@@ -296,6 +332,17 @@ def cluster_name_words(words, img_w: int, img_h: int):
             groups[-1]["x1"] = max(groups[-1]["x1"], w[1] + w[3])
         else:
             groups.append({"x0": w[1], "x1": w[1] + w[3], "words": [w]})
+    if split and groups:
+        widths = [g["x1"] - g["x0"] for g in groups]
+        new = []
+        for i, g in enumerate(groups):
+            others = [wd for j, wd in enumerate(widths) if j != i]
+            med = float(np.median(others)) if others else 0.0
+            if widths[i] > 0.29 * img_h or (med and widths[i] > 1.7 * med):
+                new.extend(_split_group(g, img_h, lh))
+            else:
+                new.append(g)
+        groups = new
     out = []
     for g in groups:
         ws = sorted(g["words"], key=lambda w: (round((w[2] + w[4] / 2) / max(1.0, lh * 0.8)), w[1]))
@@ -326,14 +373,20 @@ def read_strip(img: np.ndarray, cfg: dict, matcher: "Matcher", debug_dir=None) -
             words = _strip_words(binary, cfg, 2.0, x0 - pad / 2.0, y0 - pad / 2.0)
         except Exception:
             continue
-        cl = []
-        for (cx0, cx1, raw) in cluster_name_words(words, w, h):
-            item, score, text = matcher.match(raw, cap=cfg["min_confidence"] - 1)
-            row = _make_row(0, (raw, item, score, text), cfg)
-            cl.append((cx0, cx1, row))
-            if debug_dir:
-                (debug_dir / f"strip_{name}.txt").write_text(
-                    "\n".join(f"{a:.0f}-{b:.0f}: {r.status} {r.name!r} {r.conf:.0f}" for a, b, r in cl), encoding="utf-8")
+        best_cl = None
+        for split in (False, True):  # слипшиеся карточки режем и берём вариант, где прочиталось больше названий
+            cl = []
+            for (cx0, cx1, raw) in cluster_name_words(words, w, h, split=split):
+                item, score, text = matcher.match(raw, cap=cfg["min_confidence"] - 1)
+                row = _make_row(0, (raw, item, score, text), cfg)
+                cl.append((cx0, cx1, row))
+            k = (sum(r.status == "ok" for _a, _b, r in cl), sum(r.conf for _a, _b, r in cl if r.status != "empty"))
+            if best_cl is None or k > best_cl[0]:
+                best_cl = (k, cl)
+        cl = best_cl[1]
+        if debug_dir:
+            (debug_dir / f"strip_{name}.txt").write_text(
+                "\n".join(f"{a:.0f}-{b:.0f}: {r.status} {r.name!r} {r.conf:.0f}" for a, b, r in cl), encoding="utf-8")
         results.append((name, cl))
         n_ok = sum(r.status == "ok" for _a, _b, r in cl)
         if n_ok >= 2 and all(r.status == "ok" for _a, _b, r in cl):
@@ -1070,7 +1123,8 @@ def read_rewards(img: np.ndarray, cfg: dict, matcher: Matcher,
         if key[0] >= 1 and key[0] + key[1] == len(rows):  # все карточки прочитаны: дальше не перебираем
             break
     key0 = best_key
-    if best_rows is None or key0[0] < len(best_rows) or key0[0] == 0:
+    if best_rows is None or key0[0] < len(best_rows) or key0[0] == 0 or len(best_rows) < 4:
+        # (меньше 4 карточек: часть могла остаться незамеченной, например, из-за планок другого цвета)
         # быстрая универсальная проверка по всей полосе: если она прочитала всё уверенно, остальное не нужно
         try:
             quick = read_strip(img, cfg, matcher, debug_dir)

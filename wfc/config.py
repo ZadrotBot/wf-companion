@@ -6,7 +6,7 @@ from . import cache
 PLATFORMS = ("pc", "ps4", "xb1", "swi")
 DEFAULTS = {"platform": "pc", "refresh_seconds": 60, "watch": [], "market_days": 7, "min_sales": 5,
             "fissure_watch": [], "notify": True, "toast_seconds": 5, "sound": "chime", "sound_file": "", "tutorial_done": False,
-            "cycle_watch": [], "cycle_lead": 5, "tray": True, "language": "ru", "ceph_mute": []}
+            "cycle_watch": [], "cycle_lead": 5, "tray": True, "language": "ru", "ceph_mute": [], "overlay": True, "overlay_seconds": 10}
 MARKET_DAYS = (1, 3, 7, 30)
 SOUND_MODES = ("chime", "soft", "alert", "system", "custom", "off")
 MAX_WATCH = 30
@@ -34,6 +34,11 @@ def _validate(raw):
         ts = raw.get("toast_seconds")
         if isinstance(ts, int) and not isinstance(ts, bool) and 3 <= ts <= 30:
             cfg["toast_seconds"] = ts
+        if isinstance(raw.get("overlay"), bool):
+            cfg["overlay"] = raw["overlay"]
+        os_ = raw.get("overlay_seconds")
+        if isinstance(os_, int) and not isinstance(os_, bool) and 3 <= os_ <= 30:
+            cfg["overlay_seconds"] = os_
         if raw.get("sound") in SOUND_MODES:
             cfg["sound"] = raw["sound"]
         if isinstance(raw.get("tutorial_done"), bool):

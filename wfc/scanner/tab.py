@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from .. import theme
 from . import core
+from .cards import card_info, verdict_text  # noqa: F401
 
 COLS = (("slot", "№", 36), ("name", "Предмет", 250), ("plat", "Плат", 80),
         ("ducats", "Дукаты", 66), ("ratio", "Плат/100 дук.", 100),
@@ -38,13 +39,18 @@ def note_text(r):
     return ""
 
 
-def verdict_text(r):
-    return ("★ " if r.best else "") + r.verdict + (" · медленно" if r.slow else "")
+CARD_COLORS = {  # kind: (цвет верхней полосы, цвет рамки, цвет плашки с вердиктом)
+    "best": ("#e0b84f", "#e0b84f", theme.OK_BG), "plat": ("#2a8fb0", theme.LINE, theme.PANEL_2),
+    "ducats": ("#8a7040", theme.LINE, theme.PANEL_2), "unsure": ("#c9a13a", "#c9a13a", theme.WARN_BG),
+    "error": ("#b04a4a", "#b04a4a", theme.ERR_BG), "empty": (theme.LINE, theme.LINE, theme.PANEL),
+}
 
 
 class ScannerPanel:
     def __init__(self, root, frame, app_cfg):
         self.root = root
+        self.app_cfg = app_cfg
+        self.overlay = None
         self.cfg = core.load_config()
         self.cfg["platform"] = app_cfg.get("platform", self.cfg["platform"])
         core.setup_tesseract(self.cfg)
@@ -56,9 +62,10 @@ class ScannerPanel:
         self.alive = True
 
         self.status = tk.StringVar(value="Загружаю список предметов…")
-        ttk.Label(frame, textvariable=self.status, padding=6, anchor="w").pack(fill="x")
+        ttk.Label(frame, textvariable=self.status, padding=6, anchor="w", foreground=theme.CYAN).pack(fill="x")
+        self._build_cards(frame)
 
-        self.tree = ttk.Treeview(frame, columns=[c[0] for c in COLS], show="headings", height=5)
+        self.tree = ttk.Treeview(frame, columns=[c[0] for c in COLS], show="headings", height=4)
         for key, title, width in COLS:
             self.tree.heading(key, text=title)
             self.tree.column(key, width=width, anchor="w" if key in ("name", "note") else "center")
@@ -71,7 +78,7 @@ class ScannerPanel:
         bar = ttk.Frame(frame, padding=6)
         bar.pack(fill="x")
         self.scan_btn = ttk.Button(bar, text=f"Сканировать ({self.cfg['hotkey'].upper()})",
-                                   command=self.trigger)
+                                   command=self.trigger, style="Accent.TButton")
         self.scan_btn.pack(side="left")
         ttk.Button(bar, text="Обновить цены", command=self.reprice_now).pack(side="left", padx=6)
         ttk.Button(bar, text="Калибровка (сохранить кадры)", command=self.calibrate_now).pack(side="left")
@@ -99,6 +106,47 @@ class ScannerPanel:
         threading.Thread(target=self._load_items, daemon=True).start()
         self.root.after(250, self.poll)
 
+    # --- карточки наград ---
+
+    CARD_W, CARD_H = 232, 132
+
+    def _build_cards(self, frame):
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=6, pady=(0, 8))
+        self.cards = []
+        for _i in range(4):
+            cv = tk.Canvas(row, width=self.CARD_W, height=self.CARD_H, background=theme.PANEL,
+                           highlightthickness=1, highlightbackground=theme.LINE, borderwidth=0)
+            cv.pack(side="left", padx=(0, 8))
+            self.cards.append(cv)
+        self._draw_cards([])
+
+    def _draw_cards(self, rows):
+        for i, cv in enumerate(self.cards):
+            cv.delete("all")
+            r = rows[i] if i < len(rows) else None
+            info = card_info(r) if r is not None else {"title": "", "big": "—", "unit": "", "sub": "", "verdict": "",
+                                                       "kind": "empty"}
+            bar, border, badge = CARD_COLORS[info["kind"]]
+            cv.configure(highlightbackground=border)
+            cv.create_rectangle(0, 0, self.CARD_W, 4, fill=bar, outline="")
+            cv.create_text(12, 20, text=f"№{i + 1}", anchor="w", fill=theme.MUTED, font=theme.FONT_TITLE)
+            if r is None:
+                cv.create_text(self.CARD_W // 2, 70, text="Нажмите «Сканировать» на экране наград",
+                               fill=theme.MUTED, font=theme.font(10), justify="center", width=self.CARD_W - 40)
+                continue
+            cv.create_text(36, 20, text=info["title"], anchor="w", fill=theme.TEXT, font=theme.font(10, bold=True),
+                           width=self.CARD_W - 48)
+            cv.create_text(12, 72, text=info["big"], anchor="w", fill=theme.GOLD if info["kind"] == "best" else theme.TEXT,
+                           font=theme.font(26, head=True))
+            cv.create_text(self.CARD_W - 12, 78, text=info["unit"], anchor="e", fill=theme.MUTED, font=theme.font(9))
+            cv.create_text(12, 100, text=info["sub"], anchor="w", fill=theme.MUTED, font=theme.font(8),
+                           width=self.CARD_W - 24)
+            if info["verdict"]:
+                cv.create_rectangle(8, self.CARD_H - 26, self.CARD_W - 8, self.CARD_H - 6, fill=badge, outline="")
+                cv.create_text(self.CARD_W // 2, self.CARD_H - 16, text=info["verdict"],
+                               fill="#e6ffee" if info["kind"] == "best" else theme.TEXT, font=theme.font(9, bold=True))
+
     # --- служебное ---
 
     def _register_hotkey(self):
@@ -122,6 +170,17 @@ class ScannerPanel:
         except Exception as e:
             self.q.put(("status", f"Не удалось загрузить предметы: {e}"))
 
+    def show_overlay(self):
+        """Итоги поверх игры на пару секунд: для тех, у кого один монитор."""
+        if not self.app_cfg.get("overlay", True) or not self.last_rows:
+            return
+        if self.overlay is None:
+            from .. import overlay as _ov
+            self.overlay = _ov.ScanOverlay(self.root)
+        self.overlay.show(self.last_rows, self.app_cfg.get("overlay_seconds", 10))
+        if self.overlay.error:
+            self.status.set("Плашка не показана: " + self.overlay.error)
+
     def trigger(self):
         self.q.put(("trigger", None))
 
@@ -135,6 +194,8 @@ class ScannerPanel:
                     self.render(payload)
                 elif kind == "status":
                     self.status.set(payload)
+                elif kind == "overlay":
+                    self.show_overlay()
         except queue.Empty:
             pass
         except Exception as e:
@@ -142,7 +203,7 @@ class ScannerPanel:
         finally:
             self.root.after(250, self.poll)
 
-    def _run(self, work, start_text):
+    def _run(self, work, start_text, kind=""):
         if self.busy:
             return
         self.busy = True
@@ -152,6 +213,8 @@ class ScannerPanel:
             try:
                 work()
                 self.q.put(("status", "Готово · " + datetime.now().strftime("%H:%M:%S")))
+                if kind == "scan":
+                    self.q.put(("overlay", None))
             except Exception as e:
                 self.q.put(("status", f"Ошибка: {e}"))
             finally:
@@ -168,7 +231,7 @@ class ScannerPanel:
             core.scan_image(img, self.cfg, self.matcher, self.market,
                             on_update=lambda rows: self.q.put(("rows", rows)),
                             debug=self.cfg["debug"])
-        self._run(work, "Сканирую…")
+        self._run(work, "Сканирую…", "scan")
 
     def reprice_now(self):
         rows = [r for r in self.last_rows]
@@ -218,6 +281,7 @@ class ScannerPanel:
         if remember:
             self.last_rows = rows
         self.tree.delete(*self.tree.get_children())
+        self._draw_cards(rows)
         for r in rows:
             name = (r.name + (" ?" if r.status == "unsure" else "")) if r.name else "—"
             if r.best:

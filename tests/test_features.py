@@ -1163,3 +1163,25 @@ class FrozenModeTests(unittest.TestCase):
             self.assertEqual(cmd, '"%s" --minimized' % Path("C:/App/WFCompanion.exe"))
         finally:
             del sys.frozen
+
+
+class ChecklistGroupTests(unittest.TestCase):
+    def test_group_counts(self):
+        from datetime import datetime, timezone
+        from wfc import checklist
+        now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+        st = {"items": [{"id": "a", "text": "A", "kind": "day"}, {"id": "b", "text": "B", "kind": "day"},
+                        {"id": "c", "text": "C", "kind": "week"}], "done": {}}
+        checklist.set_done(st, "a", True, now)
+        checklist.set_done(st, "c", True, now)
+        g = checklist.group_counts(st, now)
+        self.assertEqual(g["day"], (1, 2))
+        self.assertEqual(g["week"], (1, 1))
+        self.assertEqual(g["sortie"], (0, 0))
+        self.assertEqual(g["all"], (2, 3))
+
+    def test_maroo_legacy_text_renamed(self):
+        from wfc import checklist
+        self.assertIn("maroo", checklist.LEGACY_TEXT)
+        new = next(t for i, t, _k in checklist.DEFAULTS if i == "maroo")
+        self.assertIn("Мэру", new)

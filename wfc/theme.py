@@ -81,6 +81,9 @@ def _apply(root):
     st.configure("TButton", background=PANEL_2, foreground=TEXT, bordercolor=LINE, padding=(10, 4))
     st.map("TButton", background=[("active", SEL_BG), ("pressed", GOLD_DIM)],
            foreground=[("disabled", MUTED)], bordercolor=[("active", CYAN)])
+    st.configure("Accent.TButton", background=GOLD_DIM, foreground="#ffffff", bordercolor=GOLD, padding=(16, 6),
+                 font=FONT_BOLD)
+    st.map("Accent.TButton", background=[("active", GOLD), ("pressed", GOLD_DIM)], foreground=[("active", "#0e1217")])
     st.configure("TEntry", fieldbackground=PANEL, foreground=TEXT, insertcolor=CYAN, padding=3)
     st.configure("TSpinbox", fieldbackground=PANEL, foreground=TEXT, arrowcolor=GOLD, padding=3)
     st.configure("TCombobox", fieldbackground=PANEL, background=PANEL_2, foreground=TEXT,
@@ -104,6 +107,10 @@ def _apply(root):
                      arrowcolor=GOLD, gripcount=0)
         st.map(f"{orient}.TScrollbar", background=[("active", GOLD_DIM)])
     st.configure("TSeparator", background=LINE)
+    st.configure("Task.Horizontal.TProgressbar", background=CYAN, troughcolor=PANEL_2, bordercolor=LINE,
+                 lightcolor=CYAN, darkcolor=CYAN, thickness=8)
+    st.configure("Done.Horizontal.TProgressbar", background=GOLD, troughcolor=PANEL_2, bordercolor=LINE,
+                 lightcolor=GOLD, darkcolor=GOLD, thickness=8)
     # обычные tk-виджеты (список подсказок и выпадающий список комбобокса)
     for pattern, value in (("*Listbox.background", PANEL), ("*Listbox.foreground", TEXT),
                            ("*Listbox.selectBackground", SEL_BG), ("*Listbox.selectForeground", "#ffffff"),

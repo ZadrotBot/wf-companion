@@ -6,7 +6,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from . import (anim, dash, icons, tooltip, ringgfx, sound, theme, toast, api, cache, config, i18n, market, market_api, market_data, market_loader, rewards,
+from . import (widgets, anim, dash, icons, tooltip, ringgfx, sound, theme, toast, api, cache, config, i18n, market, market_api, market_data, market_loader, rewards,
                tablesort, world)
 from . import lang
 from .config import PLATFORMS
@@ -1160,6 +1160,7 @@ class ChecklistTab(TabModule):
         b = ttk.Button(top, text="Снять все галочки", command=self._clear)
         b.pack(side="right")
         tooltip.attach(b, "Галочки снимаются сами после сброса; кнопка нужна, если хотите начать заново раньше")
+        self._build_summary(frame)
         ttk.Label(frame, text="Галочки снимаются сами: ежедневные в 00:00 UTC, вылазка в 16:00 UTC, еженедельные в понедельник 00:00 UTC. Время UTC: по Киеву это 02:00 (зимой), 18:00 и ночь на вторник.",
                   foreground=theme.MUTED).pack(fill="x", padx=14)
         self.body = ttk.Frame(frame)
@@ -1175,9 +1176,90 @@ class ChecklistTab(TabModule):
         ttk.Combobox(add, textvariable=self.new_kind, values=list(checklist.KINDS.values()), state="readonly",
                      width=18).pack(side="left")
         ttk.Button(add, text="Добавить", command=self._add).pack(side="left", padx=6)
-        self.vars, self.timers = {}, {}
+        self.vars, self.timers, self.bars, self.labels = {}, {}, {}, {}
         self._draw()
         self.app.root.after(1000, self._tick)
+
+    RING_SM = 84
+    SUMMARY = (("all", "Всего"), ("day", "Ежедневно"), ("sortie", "Вылазка"), ("week", "Еженедельно"))
+
+    def _build_summary(self, parent):
+        """Кольца прогресса: сколько выполнено всего и по каждой группе."""
+        row = ttk.Frame(parent)
+        row.pack(fill="x", padx=14, pady=(2, 8))
+        self.sum_cv, self.sum_last, self._sum_imgs, self._sum_jobs = {}, {}, {}, {}
+        r = self.RING_SM
+        for key, title in self.SUMMARY:
+            cv = tk.Canvas(row, width=134, height=r + 46, background=theme.PANEL, highlightthickness=1,
+                           highlightbackground=theme.LINE, borderwidth=0)
+            cv.pack(side="left", padx=(0, 8))
+            cv.create_rectangle(0, 0, 4000, 3, fill=theme.GOLD_DIM, outline="")
+            cx, cy = 67, 14 + r // 2
+            img = cv.create_image(cx, cy, image="")
+            arc = None
+            if not ringgfx.available():  # без Pillow: плоское кольцо
+                rad = r // 2 - 6
+                cv.create_oval(cx - rad, cy - rad, cx + rad, cy + rad, outline=theme.PANEL_2, width=8)
+                arc = cv.create_arc(cx - rad, cy - rad, cx + rad, cy + rad, start=90, extent=0, style="arc",
+                                    outline=theme.CYAN, width=8)
+            txt = cv.create_text(cx, cy, text="", fill=theme.TEXT, font=theme.font(15, head=True))
+            cv.create_text(cx, r + 30, text=title.upper(), fill=theme.MUTED, font=theme.FONT_TITLE)
+            self.sum_cv[key] = (cv, img, arc, txt)
+
+    def _summary_image(self, frac, complete):
+        try:
+            from PIL import ImageTk
+            colors = ("#8a6a2c", "#f0cf86") if complete else ("#2a8fb0", "#7fe0ff")
+            pil = ringgfx.render(self.RING_SM, frac, colors[0], colors[1], theme.PANEL)
+            return ImageTk.PhotoImage(pil) if pil is not None else None
+        except Exception:
+            return None
+
+    TWEEN_FRAMES, TWEEN_MS = 16, 28  # кольцо заполняется примерно за 0,45 секунды
+
+    def _update_summary(self, now):
+        groups = self.cl.group_counts(self.state, now)
+        for key, (cv, img, arc, txt) in self.sum_cv.items():
+            done, total = groups.get(key, (0, 0))
+            old = self.sum_last.get(key)
+            if old == (done, total):
+                continue
+            self.sum_last[key] = (done, total)
+            frac = done / total if total else 0.0
+            old_frac = (old[0] / old[1] if old and old[1] else 0.0) if old else 0.0
+            complete = total > 0 and done >= total
+            cv.itemconfigure(txt, text=f"{done}/{total}", fill=theme.GOLD if complete else theme.TEXT)
+            self._tween_ring(key, old_frac, frac, complete)
+
+    def _tween_ring(self, key, a, b, complete):
+        """Плавно меняет заполнение кольца от a к b (с замедлением к концу)."""
+        cv, img, arc, _txt = self.sum_cv[key]
+        job = self._sum_jobs.pop(key, None)
+        if job is not None:
+            try:
+                self.app.root.after_cancel(job)
+            except Exception:
+                pass
+        n = self.TWEEN_FRAMES
+
+        def draw(i):
+            f = a + (b - a) * widgets.ease_out(i / n)
+            done_color = complete and i >= n
+            if arc is not None:
+                cv.itemconfigure(arc, extent=-359.9 * f, outline=theme.GOLD if done_color else theme.CYAN)
+                return
+            photo = self._summary_image(f, done_color)
+            if photo is not None:
+                self._sum_imgs[key] = photo  # ссылку надо держать, иначе картинка пропадёт
+                cv.itemconfigure(img, image=photo)
+
+        def step(i):
+            draw(i)
+            if i < n:
+                self._sum_jobs[key] = self.app.root.after(self.TWEEN_MS, lambda: step(i + 1))
+            else:
+                self._sum_jobs.pop(key, None)
+        step(0 if a != b else n)
 
     def _now(self):
         return now_utc()
@@ -1185,7 +1267,7 @@ class ChecklistTab(TabModule):
     def _draw(self):
         for w in self.body.winfo_children():
             w.destroy()
-        self.vars, self.timers = {}, {}
+        self.vars, self.timers, self.bars, self.labels = {}, {}, {}, {}
         now = self._now()
         for kind, title in self.cl.KINDS.items():
             items = [i for i in self.state["items"] if i["kind"] == kind]
@@ -1193,28 +1275,104 @@ class ChecklistTab(TabModule):
                 continue
             box = ttk.LabelFrame(self.body, text=title)
             box.pack(fill="x", pady=(0, 8))
-            self.timers[kind] = ttk.Label(box, text="", foreground=theme.CYAN)
-            self.timers[kind].pack(anchor="e", padx=8)
+            head = ttk.Frame(box)
+            head.pack(fill="x", padx=8, pady=(2, 0))
+            self.timers[kind] = ttk.Label(head, text="", foreground=theme.CYAN)
+            self.timers[kind].pack(side="right")
+            cnt = ttk.Label(head, text="", foreground=theme.MUTED)
+            cnt.pack(side="left")
+            bar = ttk.Progressbar(box, orient="horizontal", mode="determinate", maximum=max(len(items), 1),
+                                  style="Task.Horizontal.TProgressbar")
+            bar.pack(fill="x", padx=8, pady=(2, 4))
+            self.bars[kind] = (bar, cnt)
             for it in items:
-                row = ttk.Frame(box)
-                row.pack(fill="x", padx=8, pady=1)
-                var = tk.BooleanVar(value=self.cl.is_done(self.state, it, now))
-                self.vars[it["id"]] = (var, it)
-                ttk.Checkbutton(row, text=it["text"], variable=var,
-                                command=lambda i=it["id"]: self._toggle(i)).pack(side="left")
-                x = ttk.Button(row, text="\u2715", width=3, command=lambda i=it["id"]: self._remove(i))
-                x.pack(side="right")
+                self._task_row(box, it, now)
         self._update(now)
+
+    def _tween_bar(self, kind, bar, target, complete):
+        """Полоска группы плавно доезжает до нового значения (тот же ease-out, что у колец)."""
+        jobs = self.__dict__.setdefault("_bar_jobs", {})
+        old = jobs.pop(kind, None)
+        if old is not None:
+            try:
+                self.app.root.after_cancel(old)
+            except Exception:
+                pass
+        style = "Done.Horizontal.TProgressbar" if complete else "Task.Horizontal.TProgressbar"
+        try:
+            a = float(str(bar.cget("value")))
+        except Exception:
+            a = 0.0
+        if abs(a - target) < 1e-6:
+            bar.configure(value=target, style=style)
+            return
+        n = self.TWEEN_FRAMES
+
+        def step(i):
+            try:
+                if i >= n:
+                    bar.configure(value=target, style=style)
+                    jobs.pop(kind, None)
+                    return
+                bar.configure(value=a + (target - a) * widgets.ease_out(i / n),
+                              style="Task.Horizontal.TProgressbar")
+                jobs[kind] = self.app.root.after(self.TWEEN_MS, lambda: step(i + 1))
+            except Exception:
+                jobs.pop(kind, None)
+        step(1)
+
+    def _task_row(self, box, it, now):
+        """Строка задачи: своя галочка, текст (выполненное приглушено и зачёркнуто), крестик удаления."""
+        iid = it["id"]
+        row = tk.Frame(box, background=theme.BG)
+        row.pack(fill="x", padx=6, pady=1)
+        done = self.cl.is_done(self.state, it, now)
+        chk = widgets.TaskCheck(row, checked=done, command=lambda i=iid: self._toggle(i))
+        chk.cv.pack(side="left", padx=(4, 8), pady=4)
+        lbl = tk.Label(row, text=it["text"], anchor="w", background=theme.BG, cursor="hand2",
+                       foreground=theme.MUTED if done else theme.TEXT, font=self._task_font(done))
+        lbl.pack(side="left", fill="x", expand=True)
+        x = tk.Label(row, text="\u2715", width=3, background=theme.BG, foreground=theme.MUTED, cursor="hand2")
+        x.pack(side="right")
+        x.bind("<Button-1>", lambda _e, i=iid: self._remove(i))
+        x.bind("<Enter>", lambda _e, w=x: w.configure(foreground="#ff8080"))
+        x.bind("<Leave>", lambda _e, w=x: w.configure(foreground=theme.MUTED))
+        lbl.bind("<Button-1>", lambda _e, c=chk: c.click())
+
+        def hover(on, widgets_=(row, lbl, x)):
+            color = theme.PANEL if on else theme.BG
+            for w in widgets_:
+                w.configure(background=color)
+            chk.set_background(color)
+        for w in (row, lbl, chk.cv):
+            w.bind("<Enter>", lambda _e: hover(True), add="+")
+            w.bind("<Leave>", lambda _e: hover(False), add="+")
+        self.vars[iid] = (chk, it)
+        self.labels[iid] = lbl
+
+    @staticmethod
+    def _task_font(done):
+        f = theme.font(10)
+        return (f[0], f[1], "overstrike") if done else f
 
     def _update(self, now):
         done, total = self.cl.counts(self.state, now)
         self.progress.configure(text=f"Выполнено {done} из {total}")
+        groups = self.cl.group_counts(self.state, now)
+        for kind, (bar, cnt) in self.bars.items():
+            d, t = groups.get(kind, (0, 0))
+            self._tween_bar(kind, bar, d, bool(t and d >= t))
+            cnt.configure(text=f"{d} из {t}")
+        self._update_summary(now)
         for kind, lbl in self.timers.items():
             lbl.configure(text="Сброс через " + fmt_left(self.cl.next_reset(kind, now), now))
         for iid, (var, it) in self.vars.items():
             want = self.cl.is_done(self.state, it, now)
             if var.get() != want:  # наступил сброс: галочка снимается сама
                 var.set(want)
+            lbl = self.labels.get(iid)
+            if lbl is not None:
+                lbl.configure(foreground=theme.MUTED if want else theme.TEXT, font=self._task_font(want))
 
     def _toggle(self, iid):
         var, _it = self.vars[iid]
@@ -1305,6 +1463,16 @@ class SettingsTab(TabModule):
         self.v_toast.trace_add("write", lambda *_: self._set_int("toast_seconds", self.v_toast, 3, 30))
         row("", lambda p: ttk.Button(p, text="Показать тестовое уведомление", command=self._test_toast))
         row("Обучение", lambda p: ttk.Button(p, text="Пройти обучение заново", command=self.app.start_tour))
+
+        section("Итоги сканера поверх игры")
+        self.v_overlay = tk.BooleanVar(value=cfg.get("overlay", True))
+        row("Показывать плашку после скана", lambda p: ttk.Checkbutton(p, variable=self.v_overlay),
+            "сверху по центру экрана, сквозная для мыши; игра в оконном режиме или «окно без рамки»")
+        self.v_overlay.trace_add("write", lambda *_: self._set("overlay", bool(self.v_overlay.get())))
+        self.v_overlay_s = tk.IntVar(value=cfg.get("overlay_seconds", 10))
+        row("Висит, с", lambda p: ttk.Spinbox(p, from_=3, to=30, width=8, textvariable=self.v_overlay_s), "от 3 до 30")
+        self.v_overlay_s.trace_add("write", lambda *_: self._set_int("overlay_seconds", self.v_overlay_s, 3, 30))
+        row("", lambda p: ttk.Button(p, text="Показать тестовую плашку", command=self._test_overlay))
 
         section("Окно и запуск")
         from . import autostart, tray as _tray
@@ -1425,6 +1593,15 @@ class SettingsTab(TabModule):
         wt = self._world()
         if wt is not None:
             wt._test_toast()
+
+    def _test_overlay(self):
+        from . import overlay
+        if getattr(self, "_ov", None) is None:
+            self._ov = overlay.ScanOverlay(self.app.root)
+        self._ov.show(overlay.demo_rows(), self.app.cfg.get("overlay_seconds", 10))
+        if self._ov.error:
+            from tkinter import messagebox
+            messagebox.showwarning("Плашка", "Не удалось показать плашку:\n" + self._ov.error)
 
 
 class ScannerTab(TabModule):
